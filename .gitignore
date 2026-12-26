@@ -1,0 +1,16 @@
+# Never publish these: keys, the books, and maps (they contain the text of the books)
+.env
+.env.*
+books/
+*.db
+*.db-*
+
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/
+.DS_Store
+
+# The website, built from docs/
+site/

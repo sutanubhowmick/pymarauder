@@ -1,0 +1,74 @@
+[build-system]
+requires = ["hatchling>=1.27"]  # 1.27: the SPDX license field
+build-backend = "hatchling.build"
+
+[project]
+name = "pymarauder"
+dynamic = ["version"]
+description = "Turn a folder of books into a map of ideas and a path to what you want to learn"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_LICENSES.md"]
+authors = [
+    { name = "Sutanu Bhowmick", email = "sutanu@sutanubhowmick.com" },
+]
+requires-python = ">=3.11"
+keywords = ["learning", "knowledge graph", "rag", "agentic ai", "textbooks", "pdf"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Education",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Education",
+]
+dependencies = [
+    "numpy>=1.26",
+    "python-dotenv>=1.0",
+    "streamlit>=1.69,<2",
+    "typesafe-sdk>=0.7.6,<0.8",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff==0.16.7",
+]
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5"]  # MkDocs 2 drops plugins
+
+[project.scripts]
+marauders-map = "pymarauder.cli:main"
+
+[project.urls]
+Documentation = "https://sutanubhowmick.github.io/pymarauder/"
+Repository = "https://github.com/sutanubhowmick/pymarauder"
+Issues = "https://github.com/sutanubhowmick/pymarauder/issues"
+Changelog = "https://github.com/sutanubhowmick/pymarauder/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/pymarauder/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pymarauder"]
+
+# Only these go into the source package, so books, maps and .env never can.
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "README.md"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["docs"]  # Markdown, where code can be a line that includes a file
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["pymarauder"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "tests"]
+addopts = "-ra"

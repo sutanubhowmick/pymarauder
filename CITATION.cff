@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the white paper below."
+title: pymarauder
+abstract: >-
+  Turns a folder of PDF books about one subject into a map of ideas. It gives a path to the
+  idea you want to learn, with the book, the section and the page for every step.
+authors:
+  - family-names: Bhowmick
+    given-names: Sutanu
+    orcid: "https://orcid.org/0000-0001-9350-4803"
+    website: "https://sutanubhowmick.com"
+license: Apache-2.0
+version: 0.1.0
+date-released: 2026-12-26
+repository-code: "https://github.com/sutanubhowmick/pymarauder"
+url: "https://sutanubhowmick.github.io/pymarauder/"
+preferred-citation:
+  type: report
+  title: "Marauders-map: a path through your books to what you want to learn"
+  authors:
+    - family-names: Bhowmick
+      given-names: Sutanu
+      orcid: "https://orcid.org/0000-0001-9350-4803"
+  year: 2026
+  month: 12
+  url: "https://sutanubhowmick.github.io/pymarauder/paper/"
