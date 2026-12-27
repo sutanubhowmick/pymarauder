@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
+import re
 import sqlite3
 import textwrap
 from collections import defaultdict
@@ -22,15 +24,15 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.collections import LineCollection
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Rectangle
+from matplotlib.collections import LineCollection, PolyCollection
+from matplotlib.patches import Circle, FancyArrowPatch, FancyBboxPatch, Rectangle
 
 from pymarauder import build as b
-from pymarauder.ideas import collect, locate
+from pymarauder.ideas import SMALL, collect, locate, words_of
 from pymarauder.jev import PRICE, Jev, fingerprint
 from pymarauder.order import path_to, without_circles, without_shortcuts
 from pymarauder.read import list_pdfs, read_book
-from pymarauder.search import Search
+from pymarauder.search import Search, unit
 from pymarauder.store import FILE
 
 OUT = Path(__file__).resolve().parent.parent / "docs" / "paper"
@@ -49,7 +51,12 @@ SHORT = {  # what the figures call the nine books
     "levy-quantum-mechanics.pdf": ("Levy", "Quantum mechanics"),
     "taylor-wheeler-spacetime-physics.pdf": ("Taylor & Wheeler", "Special relativity"),
 }
-FIELDS = ("Special relativity", "General relativity", "Quantum mechanics", "Quantum fields")
+FIELDS = {
+    "Special relativity": "#d9660f",
+    "General relativity": "#12876b",
+    "Quantum mechanics": "#2b62a9",
+    "Quantum fields": "#a0459c",
+}
 
 plt.rcParams.update(
     {
@@ -100,7 +107,7 @@ class Map:
         with ThreadPoolExecutor(4) as pool:
             self.shelf = shelf = b.Shelf(list(pool.map(read_book, list_pdfs(folder))))
         self.names = b.join_spellings(locate(collect(shelf.books), shelf.texts))
-        search = Search(shelf.texts)
+        self.search = search = Search(shelf.texts)
         self.kept = b.keep_ideas(self.names, shelf, jev, None)
         self.ideas, self.joined = b.join_same(self.kept, shelf, search, jev, None)
         self.readings = b.find_readings(self.ideas, shelf, search, jev, None)
@@ -124,6 +131,10 @@ class Map:
         self.place = {n: b.introduced(i, shelf) for n, i in enumerate(self.ideas)}
         self.number = {i.name: n for n, i in enumerate(self.ideas)}
         self.vectors = np.stack([search.vector_of(i) for i in self.ideas])
+        self.saved = {
+            table: [dict(row) for row in db.execute(f"SELECT * FROM {table}")]
+            for table in ("books", "passages", "ideas", "readings", "arrows", "answers")
+        }
 
     def path(self, name, back=4):
         return path_to(self.number[name], self.direct, self.place, back)
@@ -136,6 +147,22 @@ class Map:
         passage, score = self.readings[n][0]
         book = self.shelf.books[self.shelf.book[passage]].file
         return SHORT[book][0], self.shelf.pages[passage][0], score
+
+    def where(self, passage):
+        """Book and page, such as Crowell 39."""
+        book = self.shelf.books[self.shelf.book[passage]].file
+        return f"{SHORT[book][0]} {self.shelf.pages[passage][0]}"
+
+    def words(self):
+        """The table of words that the search makes and then forgets: (counts, table)."""
+        counts = np.zeros((len(self.search.numbers), len(self.search.columns)), dtype=np.float32)
+        for row, passage in enumerate(self.search.numbers):
+            for word in words_of(self.shelf.texts[passage]):
+                if len(word) > 2 and word not in SMALL and word in self.search.columns:
+                    counts[row, self.search.columns[word]] += 1
+        table = unit(np.log1p(counts) * self.search.weights)
+        assert np.allclose(unit(table @ self.search.directions), self.search.vectors, atol=1e-4)
+        return counts, table
 
     def field(self, n):
         """The field whose books talk about the idea most."""
@@ -180,9 +207,12 @@ def first(pair):
 
 def save(fig, name):
     file = io.StringIO()
-    fig.savefig(file, format="svg", metadata={"Date": None}, facecolor="white")
+    fig.savefig(file, format="svg", metadata={"Date": None}, facecolor="white", dpi=300)
     plt.close(fig)
-    (OUT / f"{name}.svg").write_text(file.getvalue(), encoding="utf-8")
+    shorter = re.sub(  # two decimals are plenty, and a third of the size
+        r' d="[^"]+"', lambda d: re.sub(r"(\.\d\d)\d+", r"\1", d[0]), file.getvalue()
+    )
+    (OUT / f"{name}.svg").write_text(shorter, encoding="utf-8")
 
 
 def canvas(height):
@@ -378,6 +408,400 @@ def names(m):
     save(fig, "names")
 
 
+def table(m):
+    """A corner of the table of words: how often, and what it becomes."""
+    counts, weighted = m.words()
+    shown = ("black", "hole", "mass", "energy", "metric", "rocket", "qubit", "gate")
+    columns = [m.search.columns[w] for w in shown]
+    rows = [m.search.row[n] for n in (428, 5041, 4834, 1701, 4509, 3400)]
+    fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 2.15), layout="constrained", sharey=True)
+    for ax, values, title, style in (
+        (axes[0], counts, "How often the word comes up", "{:.0f}"),
+        (axes[1], weighted, "The value in the table", "{:.2f}"),
+    ):
+        part = values[np.ix_(rows, columns)]
+        shade = matplotlib.colors.LinearSegmentedColormap.from_list("", ["#ffffff", "#7ba6d6"])
+        ax.pcolormesh(part / part.max(), cmap=shade, vmin=0, vmax=1, edgecolor=HAIR, lw=0.5)
+        for (y, x), value in np.ndenumerate(part):
+            ax.text(x + 0.5, y + 0.5, style.format(value) if value else "0", ha="center",
+                    va="center", fontsize=7.2, color=INK if value else GREY)  # fmt: skip
+        ax.set(title=title, ylim=(len(rows), 0))
+        ax.xaxis.tick_top()
+        ax.set_xticks(np.arange(len(shown)) + 0.5, shown, color=INK, fontsize=7.2)
+        ax.set_yticks(np.arange(len(rows)) + 0.5,
+                      [m.where(m.search.numbers[n]) for n in rows], color=INK)  # fmt: skip
+        ax.tick_params(length=0)
+        ax.spines[["left", "bottom"]].set_visible(False)
+    print(f"table {weighted.shape}, {np.count_nonzero(weighted) / weighted.size:.2%} not zero,")
+    print(f"  {np.count_nonzero(weighted, axis=1).mean():.0f} for each passage")
+    save(fig, "table")
+
+
+def mini(m):
+    """Five real passages and five words, small enough to work out by hand."""
+    words = ("momenergy", "momentum", "energy", "qubit", "gate")
+    rows = [m.search.row[n] for n in (4878, 4833, 4823, 3395, 3448)]
+    counts, table_ = m.words()
+    counts = counts[np.ix_(rows, [m.search.columns[w] for w in words])].astype(float)
+    recipes = np.abs(np.linalg.svd(counts, full_matrices=False)[2][:2]).T[:, ::-1]
+    short = counts @ recipes
+    print(f"small example: keeps {(short**2).sum() / (counts**2).sum():.0%}")
+    for what, rows_ in (
+        ("words", unit(counts)),
+        ("2 numbers", unit(short)),
+        ("all words", table_[rows]),
+        ("150 numbers", m.search.vectors[rows]),
+    ):
+        print(f"  {what}: {rows_[0] @ rows_[2]:.2f}, {rows_[3] @ rows_[4]:.2f}")
+    fig, ax = canvas(2.1)
+    size, high, top = 0.5, 0.235, 1.6
+    warm, cold = "#fbe3d1", "#d6e4f5"
+
+    def grid(x, values, style, heads, group):
+        for (y, k), value in np.ndenumerate(values):
+            on = abs(value) > 0.005
+            fill = (warm if group(k) else cold) if on else "white"
+            corner = (x + k * size, top - (y + 1) * high)
+            ax.add_patch(Rectangle(corner, size, high, fc=fill, ec=HAIR, lw=0.5))
+            spot = (x + (k + 0.5) * size, top - (y + 0.5) * high)
+            say(ax, *spot, style.format(value) if on else "0", 7.4, INK if on else GREY)
+        for k, head in enumerate(heads):
+            say(ax, x + (k + 0.5) * size, top + 0.1, head, 6.6)
+
+    for y, row in enumerate(rows):
+        name = m.where(m.search.numbers[row])
+        say(ax, 1.17, top - (y + 0.5) * high, name, 7, ha="right")
+    grid(1.23, counts, "{:.0f}", words, lambda k: k < 3)
+    say(ax, 3.87, top - 2.5 * high, "×", 12)
+    for y, word in enumerate(words):
+        say(ax, 4.57, top - (y + 0.5) * high, word, 6.6, ha="right")
+    grid(4.62, recipes, "{:.2f}", ("recipe 1", "recipe 2"), lambda k: k == 0)
+    say(ax, 5.74, top - 2.5 * high, "=", 12)
+    grid(5.87, short, "{:.1f}", ("number 1", "number 2"), lambda k: k == 0)
+    heads = ((1.23, "1. Count the words"), (4.05, "2. Two recipes"), (5.8, "3. Two numbers"))
+    for x, text in heads:
+        say(ax, x, 1.97, text, 8, NAVY, ha="left", weight="bold")
+    save(fig, "mini")
+
+
+def squeeze(_):
+    """The whole table made narrow, drawn to scale."""
+    fig, ax = canvas(2.05)
+    scale = 1.72 / 6944  # inches for one row or column
+    top, high, wide, thin = 1.82, 5072 * scale, 6944 * scale, 150 * scale
+    middle = top - high / 2
+    ax.add_patch(Rectangle((0.75, top - high), wide, high, fc=PALE, ec=BLUE, lw=0.8))
+    say(ax, 0.75 + wide / 2, middle, "table of words\n35 million values", 7.6)
+    say(ax, 0.75 + wide / 2, top + 0.11, "6,944 words", 7.2, MUTED)
+    say(ax, 0.64, middle, "5,072 passages", 7.2, MUTED, rotation=90)
+    say(ax, 0.75 + wide / 2, top - high - 0.13, "141 MB in memory", 7.2, MUTED)
+    say(ax, 2.85, middle, "×", 13)
+    ax.add_patch(Rectangle((3.4, top - wide), thin, wide, fc=ORANGE, ec=ORANGE, lw=0.4))
+    say(ax, 3.42, top + 0.11, "150 recipes", 7.2, ORANGE)
+    say(ax, 3.29, middle, "6,944 words", 7.2, MUTED, rotation=90)
+    say(ax, 4.05, middle, "=", 13)
+    ax.add_patch(Rectangle((4.7, top - high), thin, high, fc=NAVY, ec=NAVY, lw=0.4))
+    say(ax, 4.72, top + 0.11, "150 numbers", 7.2, NAVY)
+    say(ax, 4.59, middle, "5,072 passages", 7.2, MUTED, rotation=90)
+    say(ax, 4.85, middle, "one row is the\nvector of a passage", 7.6, NAVY, ha="left")
+    say(ax, 4.72, top - high - 0.13, "3 MB in memory", 7.2, MUTED)
+    save(fig, "squeeze")
+
+
+def plane(m):
+    """Two of the 150 numbers: their recipes, and where they put the passages."""
+    words = list(m.search.columns)
+    fig = plt.figure(figsize=(WIDTH, 3.1))
+    for k, (left, turn) in {1: (0.085, 1), 2: (0.31, 1)}.items():
+        recipe = m.search.directions[:, k] * turn
+        order = np.argsort(recipe)
+        ends = [*order[::-1][:6], *order[:6][::-1]]
+        ax = fig.add_axes([left, 0.1, 0.13, 0.78])
+        spots = [*range(6), *range(7, 13)]
+        ax.barh(spots, recipe[ends], color=[BLUE] * 6 + [ORANGE] * 6, height=0.66)
+        ax.axvline(0, color=MUTED, lw=0.6)
+        ax.set(ylim=(12.7, -0.7), xticks=[], title=f"Number {k + 1}")
+        ax.set_yticks(spots, [words[i] for i in ends], color=INK, fontsize=7)
+        ax.tick_params(length=0)
+        ax.spines[["bottom", "left"]].set_visible(False)
+        print(f"number {k + 1}:", [(words[i], round(float(recipe[i]), 2)) for i in ends])
+    names_ = list(FIELDS)
+    field = np.array([names_.index(SHORT[m.shelf.books[m.shelf.book[n]].file][1])
+                      for n in m.search.numbers])  # fmt: skip
+    spots = m.search.vectors[:, [1, 2]]
+    for i, name in enumerate(FIELDS):
+        ax = fig.add_axes([0.525 + 0.245 * (i % 2), 0.55 - 0.46 * (i // 2), 0.225, 0.36])
+        ax.scatter(*spots.T, s=0.8, color=HAIR, lw=0, rasterized=True)
+        ax.scatter(*spots[field == i].T, s=1.6, color=BLUE, lw=0, rasterized=True)
+        ax.axhline(0, color=GREY, lw=0.5)
+        ax.axvline(0, color=GREY, lw=0.5)
+        ax.set_title(name, fontsize=7.6)
+        ax.set(xlim=(-0.72, 0.62), ylim=(-0.62, 0.72), xticks=[], yticks=[])
+        if i > 1:
+            ax.set_xlabel("number 2", fontsize=7, color=MUTED, labelpad=2)
+        if not i % 2:
+            ax.set_ylabel("number 3", fontsize=7, color=MUTED, labelpad=2)
+    save(fig, "plane")
+
+
+def quick(m):
+    """How random recipes turn into good ones."""
+    _, weighted = m.words()
+    pair = weighted[:, [m.search.columns["energy"], m.search.columns["mass"]]].astype(float)
+    round_trip = pair.T @ pair
+    strength, turned = np.linalg.eigh(round_trip)
+    best = np.abs(turned[:, -1])
+    fig, (left, right) = plt.subplots(
+        1, 2, figsize=(WIDTH, 2.75), layout="constrained", width_ratios=(1.15, 1)
+    )
+    dots = pair[(pair > 0).any(axis=1)]
+    left.scatter(*(dots.T / 0.42), s=5, color=GREY, alpha=0.5, lw=0, zorder=1)
+    left.plot(*np.outer(best, (0, 1.32)), color=ORANGE, lw=1.4, zorder=2)
+    left.text(1.06, 0.93, "best recipe", color=ORANGE, fontsize=7.4, ha="left")
+    angle = np.arctan2(best[1], best[0]) + np.radians(85)
+    recipe = np.array([np.cos(angle), np.sin(angle)])
+    for step in range(5):
+        off = np.degrees(np.arccos(recipe @ best))
+        print(f"  after {step} rounds: {recipe.round(2)}, {off:.0f} degrees from the best")
+        lighter = 0.45 * (1 - step / 4)
+        colour = tuple(part + lighter for part in matplotlib.colors.to_rgb(NAVY))
+        arrow(left, (0, 0), recipe, colour, 1.5, zorder=4)
+        left.text(*(recipe * 1.1), "start" if step == 0 else str(step), ha="center", va="center",
+                  color=colour, weight="bold", fontsize=7.6)  # fmt: skip
+        recipe = round_trip @ recipe
+        recipe /= np.linalg.norm(recipe)
+    left.set(xlim=(-0.75, 1.55), ylim=(-0.06, 1.2), aspect="equal", xticks=[], yticks=[])
+    left.set(xlabel="energy", ylabel="mass", title="One recipe for two words")
+    total = float((weighted**2).sum())
+    recipes = np.random.default_rng(0).standard_normal((weighted.shape[1], 170), dtype=np.float32)
+    recipes, _ = np.linalg.qr(recipes)
+    kept = []
+    for _ in range(5):
+        kept.append(float((np.linalg.svd(weighted @ recipes, compute_uv=False)[:150] ** 2).sum()))
+        recipes, _ = np.linalg.qr(weighted.T @ (weighted @ recipes))
+    kept = 100 * np.array(kept) / total
+    exact = 100 * np.linalg.eigvalsh(weighted @ weighted.T)[-150:].sum() / total
+    print(f"kept after each round: {kept.round(1)}, the best possible: {exact:.1f}")
+    right.axhline(exact, color=ORANGE, lw=1.2, ls=(0, (3, 2)))
+    right.text(-0.4, exact + 0.7, f"the best possible: {exact:.1f}%", color=ORANGE, fontsize=7.4)
+    right.bar(range(5), kept, color=[GREY, *[BLUE] * 3, NAVY], width=0.62)
+    for x, value in enumerate(kept):
+        right.text(x, value - 1.6 if value > 5 else value + 1.2, f"{value:.1f}%", ha="center",
+                   va="center", color="white" if value > 5 else INK, weight="bold",
+                   fontsize=7.4)  # fmt: skip
+    right.set(title="All 150 recipes: what they keep", ylim=(0, 33), yticks=[], xlabel="Rounds")
+    right.set_xticks(range(5), ["start", 1, 2, 3, 4], color=INK)
+    right.tick_params(length=0)
+    right.spines["left"].set_visible(False)
+    save(fig, "quick")
+
+
+def closeness(m):
+    """Closeness as an angle, and as a table."""
+    known = {i.name: m.search.vector_of(i) for i in m.kept}
+    fig = plt.figure(figsize=(WIDTH, 2.7))
+    ax = fig.add_axes([0.0, 0.03, 0.36, 0.9])
+    ax.set(xlim=(-0.1, 1.32), ylim=(-0.2, 1.25), aspect="equal", title="Two angles")
+    ax.axis("off")
+    base = known["Length contraction"]
+    arrow(ax, (0, 0), (1, 0), NAVY, 1.8)
+    ax.text(0.5, -0.1, "Length contraction", ha="center", va="center", color=NAVY, weight="bold")
+    for name, colour, radius in (("Lorentz contraction", BLUE, 0.42), ("Qubit", ORANGE, 0.26)):
+        close = float(base @ known[name])
+        angle = np.arccos(close)
+        arrow(ax, (0, 0), (np.cos(angle), np.sin(angle)), colour, 1.8)
+        round_ = np.linspace(0, angle, 40)
+        ax.plot(radius * np.cos(round_), radius * np.sin(round_), color=colour, lw=0.9)
+        text = f"{name}\n{np.degrees(angle):.0f}°, closeness {close:.2f}"
+        ax.text(np.cos(angle) + 0.02, np.sin(angle) + 0.03, text, color=colour, fontsize=7.4,
+                ha="center" if angle < 1 else "left", va="bottom")  # fmt: skip
+    shown = ("Length contraction", "Lorentz contraction", "Momentum-energy", "Momenergy",
+             "Black hole", "Neutron star", "Qubit")  # fmt: skip
+    vectors = np.stack([known[name] for name in shown])
+    close = vectors @ vectors.T
+    ax = fig.add_axes([0.55, 0.02, 0.44, 0.72])
+    shade = matplotlib.colors.LinearSegmentedColormap.from_list("", ["#ffffff", "#7ba6d6"])
+    ax.pcolormesh(close, cmap=shade, vmin=0, vmax=1, edgecolor="white", lw=1.5)
+    for (y, x), value in np.ndenumerate(close):
+        ax.text(
+            x + 0.5, y + 0.5, f"{value:.2f}", ha="center", va="center", fontsize=7.2,
+            color="white" if x == y else INK, weight="bold" if 0.8 < value < 0.99 else None,
+        )  # fmt: skip
+    ax.set(ylim=(len(shown), 0))
+    ax.xaxis.tick_top()
+    heads = [textwrap.fill(name, 9, break_long_words=False) for name in shown]
+    ax.set_xticks(np.arange(len(shown)) + 0.5, heads, fontsize=6, color=INK)
+    ax.set_yticks(np.arange(len(shown)) + 0.5, shown, fontsize=7.4, color=INK)
+    ax.tick_params(length=0)
+    ax.spines[["left", "bottom"]].set_visible(False)
+    _, weighted = m.words()
+    long = np.array(
+        [
+            unit(np.log1p(list(i.places.values())) @ weighted[[m.search.row[n] for n in i.places]])
+            for i in m.kept
+        ]
+    )
+    short = np.array([m.search.vector_of(i) for i in m.kept])
+    at = {i.name: n for n, i in enumerate(m.kept)}
+    judged = {
+        (at[job["first"]["name"]], at[job["second"]["name"]]): answer["same"]
+        for (job, _), answer in zip(*m.steps[1], strict=True)
+    }
+    words, numbers = long @ long.T, short @ short.T
+    for x, y in (
+        ("Nuclear force", "Strong force"),
+        ("Gravitational force", "Gravitational attraction"),
+        ("Length contraction", "Lorentz contraction"),
+        ("Golden rule", "Fermi's golden rule"),
+        ("Momentum-energy", "Momenergy"),
+        ("Length contraction", "Time dilation"),
+        ("Length contraction", "Qubit"),
+    ):
+        one, two = at[x], at[y]
+        jev = judged.get((one, two), judged.get((two, one)))
+        print(f"{x}, {y}: {words[one, two]:.2f}, {numbers[one, two]:.2f}, Jev {jev}")
+    alike = np.array([pair for pair, answer in judged.items() if answer >= 0.8]).T
+    every = np.triu_indices(len(m.kept), 1)
+    for what, (one, two) in (("the same", alike), ("all", every)):
+        middle = [np.median(table_[one, two]) for table_ in (words, numbers)]
+        print(f"{len(one):,} pairs, {what}: {middle[0]:.2f} with words, {middle[1]:.2f} with 150")
+    save(fig, "closeness")
+
+
+def searches(m):
+    """The three places where vectors are compared, each with a real example."""
+    known = {i.name: m.search.vector_of(i) for i in m.kept}
+    start = known["Length contraction"]
+    near = sorted(
+        (n for n in known if n != "Length contraction"), key=lambda n: -(start @ known[n])
+    )
+    judged = {
+        frozenset((job["first"]["name"], job["second"]["name"])): answer["same"]
+        for (job, _), answer in zip(*m.steps[1], strict=True)
+    }
+    same = [(n, start @ known[n], judged[frozenset(("Length contraction", n))]) for n in near[:5]]
+    hole = m.ideas[m.number["Black hole"]]
+    ranked = m.shelf.spread(b.rank_passages(hole, m.shelf, m.search), 5)
+    score = dict(m.readings[m.number["Black hole"]])
+    close = lambda n, vector: m.search.vectors[m.search.row[n]] @ vector  # noqa: E731
+    found = [(m.where(n), close(n, m.search.vector_of(hole)), score[n]) for n in ranked]
+    pair = next(p for p in m.pairs if {m.name(p.a), m.name(p.b)} == {"Gravity", "Black hole"})
+    middle = unit(m.search.vector_of(m.ideas[pair.a]) + m.search.vector_of(m.ideas[pair.b]))
+    read, answer = pair.looks[0]
+    both = [(m.where(n), close(n, middle), None) for n in read]
+    cards = (
+        ("1. The same idea?", "Length contraction", "is compared with",
+         f"all {len(m.kept) - 1:,} other ideas", "the 5 closest", same,
+         f"{len(m.kept) * (len(m.kept) - 1) // 2:,} pairs in all"),
+        ("2. Where is it explained?", "Black hole", "is compared with",
+         f"the {len(hole.places)} passages that use the name", "5, from different books", found,
+         f"{sum(len(i.places) for i in m.ideas):,} comparisons in all"),
+        ("3. Which comes first?", "The middle of Gravity and Black hole", "is compared with",
+         f"the {len(pair.together)} passages that use both", "3, from different books", both,
+         f"{sum(len(p.together) for p in m.pairs):,} comparisons in all"),
+    )  # fmt: skip
+    fig, ax = canvas(3.2)
+    for i, (title, what, how, others, taken, rows, total) in enumerate(cards):
+        x = 0.05 + 2.3 * i
+        box(ax, x, 0.32, 2.2, 2.82, "white", HAIR)
+        say(ax, x + 0.1, 2.98, title, 8.2, NAVY, ha="left", weight="bold")
+        idea_box(ax, x + 1.1, 2.68, 2.0, what, height=0.26, size=7.2)
+        say(ax, x + 1.1, 2.45, how, 6.8, MUTED)
+        idea_box(ax, x + 1.1, 2.22, 2.0, others, "white", GREY, height=0.26, size=7.2)
+        arrow(ax, (x + 1.1, 2.08), (x + 1.1, 1.93))
+        say(ax, x + 0.1, 1.82, taken, 6.8, MUTED, ha="left")
+        say(ax, x + 1.62, 1.82, "close", 6.8, BLUE, ha="right")
+        say(ax, x + 2.1, 1.82, "Jev", 6.8, ORANGE, ha="right")
+        for j, (name, value, jev) in enumerate(rows):
+            y = 1.62 - 0.21 * j
+            say(ax, x + 0.1, y, name, 7.2, ha="left")
+            say(ax, x + 1.62, y, f"{value:.2f}", 7.2, BLUE, ha="right")
+            if jev is not None:
+                say(ax, x + 2.1, y, f"{jev:.2f}", 7.2, ORANGE, ha="right",
+                    weight="bold" if jev >= b.YES else None)  # fmt: skip
+        if rows is both:
+            ax.plot([x + 1.76] * 2, [1.11, 1.7], color=ORANGE, lw=0.8)
+            say(ax, x + 2.1, 1.41, f"{answer['enough']:.2f}", 7.2, ORANGE, ha="right")
+            say(ax, x + 0.1, 0.86, "Jev reads the three together.\n0.36: they don't show enough,\n"
+                "so the program looks again.", 6.8, MUTED, ha="left", linespacing=1.3)  # fmt: skip
+        say(ax, x + 1.1, 0.45, total, 7, MUTED)
+    say(ax, WIDTH / 2, 0.14, "Vectors choose what to read. Jev decides.", 8, NAVY, weight="bold")
+    print("searches:", same, found, both, answer)
+    save(fig, "searches")
+
+
+def file(m):
+    """The six tables of the map file, with the rows behind one step of a path."""
+    saved = m.saved
+    hole = next(r for r in saved["ideas"] if r["name"] == "Black hole")
+    gravity = next(r for r in saved["ideas"] if r["name"] == "Gravity")
+    link = next(r for r in saved["arrows"]
+                if (r["first"], r["second"]) == (gravity["id"], hole["id"]))  # fmt: skip
+    best = max((r for r in saved["readings"] if r["idea_id"] == hole["id"]),
+               key=lambda r: r["explains"])  # fmt: skip
+    text = next(r for r in saved["passages"] if r["id"] == best["passage_id"])
+    book = next(r for r in saved["books"] if r["id"] == text["book_id"])
+    pair = next(p for p in m.pairs if {p.a, p.b} == {m.number["Gravity"], m.number["Black hole"]})
+    mark = fingerprint(*pair.question(pair.looks[1][0]))
+    answer = next(r for r in saved["answers"] if r["question"] == mark)
+    idea_, passage_, book_ = ORANGE, BLUE, "#1b7f5c"
+    cards = {
+        "ideas": (0.05, 1.82, 2.0, [
+            ("id", hole["id"], idea_), ("name", hole["name"], INK), ("also", hole["also"], INK),
+            ("found", f"{hole['found']} passages", INK), ("place", f"{hole['place']:.2f}", INK)]),
+        "arrows": (2.3, 1.82, 2.15, [
+            ("first", f"{link['first']}  (Gravity)", idea_), ("second", link["second"], idea_),
+            ("strength", f"{link['strength']:.2f}", INK), ("rounds", link["rounds"], INK),
+            ("evidence", link["evidence"], passage_)]),
+        "answers": (4.7, 1.82, 2.18, [
+            ("question", mark[:16] + "…", INK),
+            *[("answer" if not i else "", f"{k} {v}", INK)
+              for i, (k, v) in enumerate(json.loads(answer["answer"]).items())],
+            ("tokens", f"{answer['tokens']:,}", INK)]),
+        "readings": (0.05, 0.3, 2.0, [
+            ("idea_id", best["idea_id"], idea_), ("passage_id", best["passage_id"], passage_),
+            ("explains", best["explains"], INK)]),
+        "passages": (2.3, 0.05, 2.15, [
+            ("id", text["id"], passage_), ("book_id", text["book_id"], book_),
+            ("page", text["page"], INK), ("last", text["last"], INK),
+            ("section", text["section"][:21] + "…", INK), ("text", text["text"][:21] + "…", INK)]),
+        "books": (4.7, 0.3, 2.18, [
+            ("id", book["id"], book_), ("file", book["file"][:23] + "…", INK),
+            ("title", book["title"], INK), ("pages", book["pages"], INK)]),
+    }  # fmt: skip
+    fig, ax = canvas(3.17)
+    spot = {}
+    for name, (x, y, width, rows) in cards.items():
+        height = 0.36 + 0.185 * len(rows)
+        alone = name == "answers"
+        box(ax, x, y, width, height, "white", GREY if alone else BLUE)
+        say(ax, x + 0.1, y + height - 0.15, name, 8.4, NAVY, ha="left", weight="bold")
+        say(ax, x + width - 0.1, y + height - 0.15, f"{len(saved[name]):,} rows", 7, MUTED,
+            ha="right")  # fmt: skip
+        ax.plot([x, x + width], [y + height - 0.28] * 2, color=HAIR, lw=0.6, zorder=4)
+        for i, (column, value, colour) in enumerate(rows):
+            line = y + height - 0.39 - 0.185 * i
+            spot[name, i] = line
+            say(ax, x + 0.1, line, column, 7, MUTED, ha="left")
+            say(ax, x + 0.72, line, str(value), 7, colour, ha="left",
+                weight="bold" if colour != INK else None)  # fmt: skip
+
+    def join(points, colour):
+        ax.plot(*zip(*points, strict=True), color=colour, lw=1.1, zorder=2, solid_joinstyle="round")
+
+    a, c = spot["ideas", 0], spot["arrows", 1]
+    join([(2.05, a), (2.2, a), (2.2, c), (2.3, c)], idea_)
+    r = spot["readings", 0]
+    join([(0.05, a), (0.0 + 0.012, a), (0.012, r), (0.05, r)], idea_)
+    r, p = spot["readings", 1], spot["passages", 0]
+    join([(2.05, r), (2.17, r), (2.17, p), (2.3, p)], passage_)
+    e = spot["arrows", 4]
+    join([(4.45, e), (4.53, e), (4.53, p), (4.45, p)], passage_)
+    p, k = spot["passages", 1], spot["books", 0]
+    join([(4.45, p), (4.61, p), (4.61, k), (4.7, k)], book_)
+    save(fig, "file")
+
+
 def looks(m):
     """How many ideas have a good explanation after each look."""
     best, good = defaultdict(float), []
@@ -517,8 +941,11 @@ def wrong(m):
     save(fig, "wrong")
 
 
-def flat(vectors, rounds=600, near=25):
-    """Two numbers for each idea, so that close ideas stay close (t-SNE, the exact version)."""
+def flat(vectors, joined, rounds=700, near=25):
+    """Two numbers for each idea, so that ideas with an arrow or a close vector stay together.
+
+    This is t-SNE, the exact version. Half of the pull comes from the arrows.
+    """
     far = np.maximum(2 - 2 * vectors @ vectors.T, 0)
     np.fill_diagonal(far, 0)
     size = len(vectors)
@@ -534,7 +961,11 @@ def flat(vectors, rounds=600, near=25):
             else:
                 high = width
         share[i, np.arange(size) != i] = p
-    share = np.maximum((share + share.T) / (2 * size), 1e-12)
+    links = np.zeros((size, size))
+    for x, y in joined:
+        links[x, y] = links[y, x] = 1
+    share = (share + share.T) / (4 * size) + links / (2 * links.sum())
+    share = np.maximum(share, 1e-12)
     centred = vectors - vectors.mean(axis=0)
     spots = centred @ np.linalg.svd(centred, full_matrices=False)[2][:2].T
     spots, speed = spots / spots.std() * 1e-2, 0
@@ -549,41 +980,169 @@ def flat(vectors, rounds=600, near=25):
     return (spots - spots.mean(axis=0)) / np.abs(spots).max()
 
 
+PAGE = (WIDTH, 8.55)  # the map fills a page of the paper, in inches
+POPULAR = 20  # so many ideas get their name on the map
+
+
+def places(m, radius):
+    """Where each idea stands on the page: joined and related ideas near each other."""
+    if not hasattr(m, "spots"):
+        m.spots = flat(m.vectors, m.direct)
+    order = np.argsort(np.argsort(m.spots, axis=0), axis=0) / (len(m.spots) - 1)
+    low, high = np.percentile(m.spots, (0.5, 99.5), axis=0)
+    even = 0.6 * np.clip((m.spots - low) / (high - low), 0, 1) + 0.4 * order
+    spots = even * (np.array(PAGE) - (0.3, 0.6)) + 0.15
+    for _ in range(400):  # dots that touch push each other away
+        gap = spots[:, None] - spots[None]
+        far = np.linalg.norm(gap, axis=2) + np.eye(len(spots))
+        over = np.maximum(radius[:, None] + radius[None] + 0.035 - far, 0)
+        np.fill_diagonal(over, 0)
+        if over.max() < 0.01:
+            break
+        spots = spots + 0.4 * (gap * (over / far)[..., None]).sum(axis=1)
+        spots = np.clip(spots, 0.13, np.array(PAGE) - (0.13, 0.42))
+    return spots
+
+
+def name_place(spot, radius, size, taken):
+    """The first free place for a name beside its dot, inside the page."""
+    wide, high = size
+    side, above = radius + wide / 2 + 0.03, radius + high / 2 + 0.02
+    for way in ((0, above), (side, 0), (-side, 0), (0, -above), (side, above), (-side, above)):
+        x, y = spot + way
+        box = (x - wide / 2, x + wide / 2, y - high / 2, y + high / 2)
+        inside = box[0] > 0 and box[1] < PAGE[0] and box[2] > 0 and box[3] < PAGE[1] - 0.3
+        free = all(box[1] < o[0] or box[0] > o[1] or box[3] < o[2] or box[2] > o[3] for o in taken)
+        if inside and free:
+            taken.append(box)
+            return x, y
+    return None
+
+
 def whole(m):
-    spots = flat(m.vectors)
-    fig = plt.figure(figsize=(WIDTH, 4.75))
-    grid = fig.add_gridspec(2, 4, height_ratios=(2.75, 1), left=0.01, right=0.99, top=0.96,
-                            bottom=0.01, hspace=0.13, wspace=0.05)  # fmt: skip
-    ax = fig.add_subplot(grid[0, :])
-    turned = np.column_stack([spots[:, 0] * 1.75, spots[:, 1]])
-    lines = LineCollection([turned[[x, y]] for x, y in m.direct], color=HAIR, lw=0.25, zorder=1)
-    ax.add_collection(lines)
-    ax.scatter(*turned.T, s=5, color=GREY, lw=0, zorder=2)
-    ideas = m.path("Black hole")
+    """The full map: every idea is a dot, every arrow is drawn, the most popular have names."""
+    field = [m.field(n) for n in range(len(m.ideas))]
+    leave = np.zeros(len(field))
+    for x, _ in m.arrows:
+        leave[x] += 1
+    radius = 0.02 + 0.0125 * np.sqrt(leave)
+    spots = places(m, radius)
+    fig, ax = canvas(PAGE[1])
+    around = {letter: around_(m, *zoom) for letter, zoom in ZOOMS.items()}
+    lines, heads, colours, widths = [], [], [], []
     for x, y in m.direct:
-        if x in ideas and y in ideas:
-            arrow(ax, turned[x], turned[y], ORANGE, 1.1, mutation_scale=6, zorder=3)
-    ax.scatter(*turned[ideas].T, s=16, color=ORANGE, lw=0, zorder=4)
-    halo = {"facecolor": "white", "alpha": 0.8, "edgecolor": "none", "pad": 0.6}
-    known = ("Black hole", "Spacetime", "Mass", "Higgs boson", "Schrödinger equation", "Spin",
-             "Feynman diagram", "Twin paradox", "Hydrogen atom", "Metric", "Gauge invariance",
-             "Entanglement", "Lorentz transformation")  # fmt: skip
-    for name in known:
-        x, y = turned[m.number[name]]
-        ours = m.number[name] in ideas
-        ax.scatter(x, y, s=16, color=ORANGE if ours else INK, lw=0, zorder=5)
-        ax.text(x, y + 0.035, name, fontsize=7, ha="center", va="bottom", zorder=6, bbox=halo,
-                color=ORANGE if ours else INK)  # fmt: skip
-    ax.set_title(f"{len(m.ideas):,} ideas and {len(m.direct):,} arrows")
-    ax.axis("off")
-    field = np.array([FIELDS.index(m.field(n)) for n in range(len(m.ideas))])
-    for i, name in enumerate(FIELDS):
-        small = fig.add_subplot(grid[1, i])
-        small.scatter(*turned.T, s=1.2, color=HAIR, lw=0)
-        small.scatter(*turned[field == i].T, s=2.4, color=BLUE, lw=0)
-        small.set_title(f"{name} ({(field == i).sum()})", fontsize=7.4)
-        small.axis("off")
+        way = spots[y] - spots[x]
+        long = np.linalg.norm(way)
+        way = way / long
+        side, end = np.array([-way[1], way[0]]), spots[y] - way * (radius[y] + 0.006)
+        near = any(centre in (x, y) for centre, _ in around.values())
+        size = 0.075 if near else 0.055
+        lines.append([spots[x], end - 0.8 * size * way])
+        heads.append([end, end - size * way + side * size / 3, end - size * way - side * size / 3])
+        colour = matplotlib.colors.to_rgb(INK if near else FIELDS[field[x]])
+        colours.append((*colour, 1 if near else np.clip(0.75 - 0.12 * long, 0.25, 0.75)))
+        widths.append(1.0 if near else 0.5)
+    ax.add_collection(LineCollection(lines, colors=colours, lw=widths, zorder=2))
+    solid = [(*colour[:3], min(1, colour[3] + 0.25)) for colour in colours]
+    ax.add_collection(PolyCollection(heads, facecolors=solid, lw=0, zorder=3))
+    ax.scatter(*spots.T, s=(144 * radius) ** 2, c=[FIELDS[name] for name in field], ec="white",
+               lw=0.4, zorder=4)  # fmt: skip
+    taken = []
+    for letter, (centre, _) in around.items():
+        ax.add_patch(Circle(spots[centre], 0.085, fc=INK, ec="white", lw=0.8, zorder=8))
+        say(ax, *spots[centre], letter, 8, "white", weight="bold").set_zorder(9)
+        taken.append((*(spots[centre][0] + (-0.09, 0.09)), *(spots[centre][1] + (-0.09, 0.09))))
+    popular = np.argsort(-leave)[:POPULAR]
+    taken += [
+        (x - r, x + r, y - r, y + r)
+        for (x, y), r in zip(spots[popular], radius[popular], strict=True)
+    ]
+    for n in popular:
+        text = say(ax, 0, 0, m.name(n), 7.5 + 0.045 * leave[n], weight="bold",
+                   bbox={"fc": "white", "alpha": 0.82, "ec": "none", "pad": 0.8})  # fmt: skip
+        extent = text.get_window_extent(fig.canvas.get_renderer())
+        size = extent.width / fig.dpi + 0.03, extent.height / fig.dpi + 0.02
+        text.set_zorder(7)
+        if place := name_place(spots[n], radius[n], size, taken):
+            text.set_position(place)
+        else:
+            print("no free place for", m.name(n))
+            text.remove()
+    for i, (name, colour) in enumerate(FIELDS.items()):
+        x = 0.1 + i * (WIDTH - 0.1) / 4
+        ax.scatter(x, PAGE[1] - 0.13, s=40, color=colour, lw=0)
+        say(ax, x + 0.1, PAGE[1] - 0.13, f"{name} ({field.count(name)})", 8, ha="left")
+    print(f"the whole map: {len(spots):,} ideas and {len(lines):,} arrows")
+    print("named:", ", ".join(f"{m.name(n)} {leave[n]:.0f}" for n in popular))
     save(fig, "map")
+
+
+ZOOMS = {"A": ("Covariant derivative", 2, 2), "B": ("Uncertainty principle", 3, 1)}
+
+
+def around_(m, name, back, ahead):
+    """An idea with what it needs and what needs it: (its number, {idea: column})."""
+    centre = m.number[name]
+    depth = {centre: 0}
+    for sign, start, end, steps in ((-1, 1, 0, back), (1, 0, 1, ahead)):
+        near, ring = {centre}, {centre}
+        for _ in range(steps):
+            ring = {pair[end] for pair in m.direct if pair[start] in ring} - near
+            near |= ring
+        inside = [pair for pair in m.direct if pair[0] in near and pair[1] in near]
+        far = dict.fromkeys(near, 0)
+        for _ in near:  # the longest way to the centre, so that every arrow points right
+            for pair in inside:
+                if pair[start] in far:
+                    far[pair[end]] = max(far[pair[end]], far[pair[start]] + 1)
+        depth |= {n: sign * steps_ for n, steps_ in far.items() if n != centre}
+    return centre, depth
+
+
+def rows(depth, inside, bottom, height):
+    """A place for every idea: its column, and next to the ideas it is joined to."""
+    columns = defaultdict(list)
+    for n in sorted(depth):
+        columns[depth[n]].append(n)
+    first, last = min(columns), max(columns)
+    spot = {n: np.array([0.0, bottom + height / 2]) for n in depth}
+    for _ in range(15):
+        for d, group in columns.items():
+            pull = {
+                n: np.mean([spot[y if x == n else x][1] for x, y in inside if n in (x, y)])
+                for n in group
+            }
+            step = min(height / len(group), 0.45)
+            for i, n in enumerate(sorted(group, key=lambda n: (-pull[n], n))):
+                x = 0.62 + (WIDTH - 1.25) * (d - first) / (last - first)
+                y = bottom + height / 2 + step * ((len(group) - 1) / 2 - i)
+                spot[n] = np.array([x, y])
+    return spot
+
+
+def zooms(m):
+    """Two small parts of the map, with every name and every arrow."""
+    fig, ax = canvas(4.35)
+    for (letter, zoom), bottom, height in zip(ZOOMS.items(), (2.2, 0), (1.8, 1.5), strict=True):
+        centre, depth = around_(m, *zoom)
+        inside = [(x, y) for x, y in m.direct if x in depth and y in depth]
+        assert all(depth[x] < depth[y] for x, y in inside), "every arrow points right"
+        spot = rows(depth, inside, bottom, height)
+        for x, y in inside:
+            bend = "arc3,rad=-0.28" if depth[y] - depth[x] > 1 else "arc3"
+            arrow(ax, spot[x] + (0.52, 0), spot[y] - (0.53, 0), MUTED, 0.9, connectionstyle=bend)
+        for n, (x, y) in spot.items():
+            colour = np.array(matplotlib.colors.to_rgb(FIELDS[m.field(n)]))
+            face, ink = (INK, "white") if n == centre else (0.88 + 0.12 * colour, INK)
+            idea_box(ax, x, y, 1.03, textwrap.fill(m.name(n), 18), face, colour, ink, 0.33, 6.9)
+        top = bottom + height + 0.2
+        ax.scatter(0.17, top, s=110, color=INK, lw=0)
+        say(ax, 0.17, top, letter, 7.5, "white", weight="bold")
+        leads = ", and what it leads to" if max(depth.values()) else ""
+        title = f"What the {m.name(centre).lower()} needs{leads}"
+        say(ax, 0.32, top, title, 8.5, NAVY, ha="left", weight="bold")
+        print(f"{letter}: {len(depth)} ideas, {len(inside)} arrows")
+    save(fig, "zooms")
 
 
 def parts(_):
@@ -620,8 +1179,8 @@ def main():
     m = Map(options.folder)
     numbers(m)
     OUT.mkdir(parents=True, exist_ok=True)
-    figures = (idea, orders, passages, names, looks, loop, answers, circle, path, whole, parts,
-               wrong)  # fmt: skip
+    figures = (idea, orders, passages, names, table, mini, squeeze, plane, quick, closeness, looks,
+               loop, answers, searches, circle, path, whole, zooms, parts, file, wrong)  # fmt: skip
     for figure in figures:
         if not options.only or figure.__name__ in options.only:
             figure(m)

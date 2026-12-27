@@ -30,31 +30,31 @@ z
   <g id="axes_1">
    <g id="patch_2">
     <path d="M 115.2 68.4 
-Q 129.6 68.4 142.770163 68.4 
+Q 129.6 68.4 142.77 68.4 
 " clip-path="url(#pcaa524adb3)" style="fill: none; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
-    <path d="M 139.570163 66.8 
-L 142.770163 68.4 
-L 139.570163 70 
+    <path d="M 139.57 66.8 
+L 142.77 68.4 
+L 139.57 70 
 z
 " clip-path="url(#pcaa524adb3)" style="fill: #5c6b7a; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
    </g>
    <g id="patch_3">
     <path d="M 252 68.4 
-Q 265.68 68.4 278.130163 68.4 
+Q 265.68 68.4 278.13 68.4 
 " clip-path="url(#pcaa524adb3)" style="fill: none; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
-    <path d="M 274.930163 66.8 
-L 278.130163 68.4 
-L 274.930163 70 
+    <path d="M 274.93 66.8 
+L 278.13 68.4 
+L 274.93 70 
 z
 " clip-path="url(#pcaa524adb3)" style="fill: #5c6b7a; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
    </g>
    <g id="patch_4">
     <path d="M 375.84 68.4 
-Q 385.2 68.4 393.330163 68.4 
+Q 385.2 68.4 393.33 68.4 
 " clip-path="url(#pcaa524adb3)" style="fill: none; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
-    <path d="M 390.130163 66.8 
-L 393.330163 68.4 
-L 390.130163 70 
+    <path d="M 390.13 66.8 
+L 393.33 68.4 
+L 390.13 70 
 z
 " clip-path="url(#pcaa524adb3)" style="fill: #5c6b7a; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
    </g>
@@ -66,21 +66,21 @@ L 198 15.84
    </g>
    <g id="patch_5">
     <path d="M 198 15.84 
-Q 198 32.4 198 47.730163 
+Q 198 32.4 198 47.73 
 " clip-path="url(#pcaa524adb3)" style="fill: none; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
-    <path d="M 199.6 44.530163 
-L 198 47.730163 
-L 196.4 44.530163 
+    <path d="M 199.6 44.53 
+L 198 47.73 
+L 196.4 44.53 
 z
 " clip-path="url(#pcaa524adb3)" style="fill: #5c6b7a; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
    </g>
    <g id="patch_6">
     <path d="M 442.8 87.84 
-Q 442.8 104.04 442.8 119.010163 
+Q 442.8 104.04 442.8 119.01 
 " clip-path="url(#pcaa524adb3)" style="fill: none; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
-    <path d="M 444.4 115.810163 
-L 442.8 119.010163 
-L 441.2 115.810163 
+    <path d="M 444.4 115.81 
+L 442.8 119.01 
+L 441.2 115.81 
 z
 " clip-path="url(#pcaa524adb3)" style="fill: #5c6b7a; stroke: #5c6b7a; stroke-width: 1.1; stroke-linecap: round"/>
    </g>

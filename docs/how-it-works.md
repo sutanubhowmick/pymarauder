@@ -35,11 +35,12 @@ question and its answer.
 ## The search
 
 The program makes its own vectors from your books: 150 numbers for each passage. Words that appear in the same kind of passage get similar numbers. This is
-an old and simple method, latent semantic analysis. It needs no model to download, and with a few thousand passages it needs no vector database.
+an old and simple method, latent semantic analysis. It needs no model to download, and with a few thousand passages it needs no vector database. The vectors are only in memory while the map is made. They
+are not saved, because the finished map doesn't need them. The [white paper](paper/index.md) explains the search step by step, with pictures.
 
 ## The files
 
-Everything is in one [SQLite](https://sqlite.org) file, `marauders-map.db`, in the folder with your books:
+The finished map is one [SQLite](https://sqlite.org) file, `marauders-map.db`, in the folder with your books:
 
 | Table | What is in it |
 |---|---|

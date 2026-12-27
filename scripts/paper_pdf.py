@@ -40,6 +40,8 @@ p:has(+ table), p:has(+ pre), p:has(+ ul), p:has(+ ol), p:has(+ .eq),
 p:has(+ figure) { break-after: avoid; }
 a { color: #1f4e8c; text-decoration: none; }
 figure { margin: 2mm 0 4.5mm; break-inside: avoid; }
+figure.page { break-before: page; margin-top: 0; }
+p:has(+ figure.page) { break-after: auto; }
 figure img { width: 100%; display: block; }
 figcaption { font-size: 8.8pt; line-height: 1.4; color: #44525f; margin-top: 1.5mm; }
 .eq { font: 13pt/1.6 "STIX Two Text", "STIX Two Math", Georgia, "Times New Roman", serif;
