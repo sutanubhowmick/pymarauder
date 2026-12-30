@@ -1,6 +1,6 @@
-"""A stand-in for Jev, so tests never use the network or cost money.
+"""Stand-ins, so tests never use the network, cost money or need real books.
 
-It is no judge at all: it follows simple rules, only so that every part of the program has
+FakeJev is no judge at all: it follows simple rules, only so that every part of the program has
 answers to work with.
 """
 
@@ -46,3 +46,27 @@ class FakeJev:
                 return 0.1
             return 0.9 if (a < b) == (question == "a_first") else 0.1
         return 0.8 if " is " in state[question] else 0.3  # does this passage explain it?
+
+
+def write_pdf(path, text=""):
+    """A real PDF with one page. Without text it is like a scan: a page, but no words."""
+    lines = [text[i : i + 80] for i in range(0, len(text), 80)]
+    page = "BT /F1 10 Tf 12 TL 40 750 Td " + " ".join(f"({line}) Tj T*" for line in lines) + " ET"
+    parts = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Contents 4 0 R "
+        "/Resources << /Font << /F1 5 0 R >> >> >>",
+        f"<< /Length {len(page)} >>\nstream\n{page}\nendstream",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    data, starts = "%PDF-1.4\n", []
+    for number, part in enumerate(parts, 1):
+        starts.append(len(data))
+        data += f"{number} 0 obj\n{part}\nendobj\n"
+    table = "".join(f"{start:010} 00000 n \n" for start in starts)
+    data += (
+        f"xref\n0 {len(parts) + 1}\n0000000000 65535 f \n{table}"
+        f"trailer\n<< /Size {len(parts) + 1} /Root 1 0 R >>\nstartxref\n{len(data)}\n%%EOF\n"
+    )
+    path.write_bytes(data.encode("ascii"))

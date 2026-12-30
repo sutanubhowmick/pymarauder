@@ -1,6 +1,6 @@
 """Marauders-map: turn a folder of books into a map of ideas you can learn from."""
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 
 class MapError(Exception):

@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +17,10 @@ STEP = 160  # the next passage starts here, so neighbours share 40 words
 ENTRY = re.compile(r"(,\s*|\s|\.)\d{1,4}([,\s–-]+\d{1,4})*\s*(\(.*\)?)?$|(\.\s?){4,}")
 SOURCE = re.compile(r"^\[\d+\]|arXiv:|\bdoi\b|Phys\. ?Rev", re.IGNORECASE)  # a list of references
 FRONT = re.compile(r"contents|preface|acknowledg|foreword|cover|title|dedication", re.IGNORECASE)
+
+
+class Unreadable(MapError):
+    """This book cannot be used. The others still can."""
 
 
 @dataclass(frozen=True)
@@ -58,16 +63,34 @@ def list_pdfs(folder):
     return pdfs
 
 
+def read_books(pdfs):
+    """The books, and for each PDF that cannot be used a sentence that says why."""
+
+    def read(pdf):
+        try:
+            return read_book(pdf)
+        except Unreadable as reason:
+            return reason
+
+    with ThreadPoolExecutor(4) as pool:
+        found = list(pool.map(read, pdfs))
+    books = [book for book in found if isinstance(book, Book)]
+    left_out = [str(reason) for reason in found if isinstance(reason, Unreadable)]
+    if not books:
+        raise MapError("\n".join(["None of these books can be used:", *left_out]))
+    return books, left_out
+
+
 def read_book(pdf):
     run = subprocess.run(
         [find_tool("pdftotext"), "-q", "-enc", "UTF-8", str(pdf), "-"], capture_output=True
     )
     if run.returncode:
-        raise MapError(f"{pdf.name} could not be read: {run.stderr.decode(errors='ignore')[:200]}")
+        raise Unreadable(f"{pdf.name} could not be read. It may be damaged or need a password.")
     raw = run.stdout.decode("utf-8", "ignore").split("\f")[:-1]
     pages = drop_running_lines(raw)
     if sum(len(p.split()) for p in pages) < 20 * len(pages):
-        raise MapError(f"{pdf.name} has almost no text. It is probably a scan without text.")
+        raise Unreadable(f"{pdf.name} has almost no text. It is probably a scan without text.")
     headings = read_bookmarks(pdf)
     start = min((page for page, _, title in headings if not FRONT.search(title)), default=1)
     lists = frozenset(n for n, page in enumerate(pages, 1) if n < start or is_list(page))

@@ -1,8 +1,7 @@
-"""Make the map: read the books, collect ideas, and let Jev judge how they depend on each other."""
+"""Make the map: collect ideas from the books, and let Jev judge how they depend on each other."""
 
 import re
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
 
 import numpy as np
@@ -10,7 +9,7 @@ import numpy as np
 from pymarauder.ideas import Idea, around, collect, defines, key_of, locate
 from pymarauder.jev import IS_IDEA, IS_SAME, WHICH_FIRST, explains
 from pymarauder.order import without_circles
-from pymarauder.read import cut, list_pdfs, read_book
+from pymarauder.read import cut
 from pymarauder.search import Search, unit
 from pymarauder.store import save_map
 
@@ -61,9 +60,8 @@ class Shelf:
         return [n for _, _, n in sorted(turns)[:count]]
 
 
-def build(folder, db, jev, say=print, progress=lambda step: lambda done, total: None, most=1500):
-    with ThreadPoolExecutor(4) as pool:
-        shelf = Shelf(list(pool.map(read_book, list_pdfs(folder))))
+def build(books, db, jev, say=print, progress=lambda step: lambda done, total: None, most=1500):
+    shelf = Shelf(books)
     say(f"Read {len(shelf.books)} books: {len(shelf.texts):,} passages")
 
     ideas = join_spellings(locate(collect(shelf.books), shelf.texts))

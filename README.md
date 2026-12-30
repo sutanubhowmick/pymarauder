@@ -69,7 +69,7 @@ is no model to download and no vector database. The map is one SQLite file in th
   behind it and decide for yourself.
 - **Parts of your books are sent to TypeSafe** to be judged. Use books you are allowed to share.
 - **Pages are counted as a PDF viewer does,** so they can differ from the printed number.
-- **Scans need a text layer.** A PDF that is only pictures cannot be read.
+- **Scans need a text layer.** A PDF that is only pictures is left out of the map.
 - **Do not publish the map file.** It contains the text of the books.
 
 ## Work on the code

@@ -10,7 +10,7 @@
 - **Tell levels apart.** If an advanced book and a first book use the same word, their ideas can end up on one path.
   The [white paper](paper/index.md#11-what-it-gets-wrong) shows an example. Fewer steps often help.
 - **Read formulas.** Text taken from a PDF contains formulas only as a jumble of signs. Jev judges the words around them.
-- **Read scans.** A PDF that is only pictures has no text.
+- **Read scans.** A PDF that is only pictures has no text, so it is left out of the map.
 - **Explain anything itself.** It opens the book. The understanding is up to you.
 
 What was tested: nine physics books in English, on one Mac, with Chrome. I haven't tried other subjects, other
@@ -29,8 +29,14 @@ with the books. Go to the right folder, or name the file: `--env path/to/.env`.
 
 **"There are no PDFs in ...".** The PDFs must be directly in the folder you name. Folders inside it are not read.
 
-**"... has almost no text. It is probably a scan without text."** Take this PDF out of the folder. You can also give it a text
-layer with a text recognition (OCR) program, and try again.
+**"... has almost no text. It is probably a scan without text."** This book is left out, and the map is made from the others. If you
+want it on the map, give it a text layer with a text recognition (OCR) program and build again. Version 0.1.0 stopped here
+instead: update with `pipx upgrade pymarauder`.
+
+**"... could not be read. It may be damaged or need a password."** This book is left out, too. Try to open it in a PDF viewer. If that
+fails, download it again.
+
+**"None of these books can be used".** Every PDF in the folder is a scan or can't be opened. The message says which.
 
 **"Stopped at your limit".** All answers are saved. Run the same command again with a higher `--limit`.
 

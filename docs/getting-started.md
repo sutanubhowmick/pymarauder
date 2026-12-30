@@ -8,7 +8,7 @@ Put the PDFs in one folder. Choose books about **one subject**, so that they tal
 Several books are better than one: if one book uses a word without explaining it, another may explain it.
 
 - The PDFs must contain text. If you can select a sentence with the mouse, it is fine. A scan that is only
-  pictures can't be read.
+  pictures is left out of the map.
 - Parts of the books are sent to a company, TypeSafe. Use books you are allowed to share.
   [Privacy](privacy.md) has the details.
 - Give the files good names first. The app makes the title from it: `idema-quantum-mechanics.pdf` becomes
@@ -33,8 +33,8 @@ Open a terminal in the folder that has `.env` in it, here `maps`:
 marauders-map build books
 ```
 
-It lists the books, and asks before it sends anything. Type `y` to go on. This is the real output for my
-nine physics books:
+It reads the books on your computer and lists them. If it can't use one, it leaves it out and says why. Then it
+asks before it sends anything. Type `y` to go on. This is the real output for my nine physics books, after the list:
 
 ```text
 Parts of these books are sent to Jev (TypeSafe). Limit: about $3.00.

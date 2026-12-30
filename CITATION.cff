@@ -10,8 +10,8 @@ authors:
     orcid: "https://orcid.org/0000-0001-9350-4803"
     website: "https://sutanubhowmick.com"
 license: Apache-2.0
-version: 0.1.0
-date-released: 2026-12-26
+version: 0.1.1
+date-released: 2026-12-29
 repository-code: "https://github.com/sutanubhowmick/pymarauder"
 url: "https://sutanubhowmick.github.io/pymarauder/"
 preferred-citation:

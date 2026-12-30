@@ -57,7 +57,7 @@ marauders-map --version
 ```
 
 ```text
-marauders-map 0.1.0
+marauders-map 0.1.1
 ```
 
 ## 3. A key for Jev

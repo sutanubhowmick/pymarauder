@@ -25,19 +25,18 @@ def make_book(name, text):
     return Book(name, pages, frozenset(), [(1, 0, word) for word in NAMES])
 
 
+BOOKS = [make_book("one.pdf", TEXT), make_book("three.pdf", OTHER), make_book("two.pdf", TEXT)]
+
+
 @pytest.fixture
-def folder(tmp_path, monkeypatch):
-    books = {"one.pdf": TEXT, "two.pdf": TEXT, "three.pdf": OTHER}
-    for name in books:
-        (tmp_path / name).write_bytes(b"")
-    monkeypatch.setattr(steps, "read_book", lambda pdf: make_book(pdf.name, books[pdf.name]))
+def folder(tmp_path):
     return tmp_path
 
 
 def run(folder, fake, limit=1.0):
     db = open_map(folder, create=True)
     jev = Jev(fake, db, limit)
-    steps.build(folder, db, jev, say=lambda text: None)
+    steps.build(BOOKS, db, jev, say=lambda text: None)
     return db, jev
 
 

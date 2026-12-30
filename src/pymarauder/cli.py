@@ -25,14 +25,20 @@ def show_progress(step):
 def run_build(options):
     from pymarauder.build import build  # here, because these are slow to load
     from pymarauder.jev import Jev, connect
-    from pymarauder.read import find_tool, list_pdfs
+    from pymarauder.read import find_tool, list_pdfs, read_books
     from pymarauder.store import open_map
 
     find_tool("pdftotext")
     pdfs = list_pdfs(options.folder)
-    print(f"{len(pdfs)} books in {options.folder}:")
-    for pdf in pdfs:
-        print(f"  {pdf.name}")
+    print(f"Reading the PDFs in {options.folder}: {len(pdfs)}", flush=True)
+    books, left_out = read_books(pdfs)  # before the question, so you know what the map will hold
+    print(f"\nBooks for the map: {len(books)}")
+    for book in books:
+        print(f"  {book.file}")
+    if left_out:
+        print(f"\nLeft out: {len(left_out)}")
+        for reason in left_out:
+            print(f"  {reason}")
     print(
         f"\nParts of these books are sent to Jev (TypeSafe). Limit: about ${options.limit:.2f}."
         "\nAnswers from earlier runs are used again for free."
@@ -45,7 +51,7 @@ def run_build(options):
     with connect(options.env) as client, closing(open_map(options.folder, create=True)) as db:
         jev = Jev(client, db, options.limit)
         try:
-            build(options.folder, db, jev, progress=show_progress, most=options.ideas)
+            build(books, db, jev, progress=show_progress, most=options.ideas)
         finally:
             print(f"Jev: {jev.asked:,} new questions, {jev.tokens:,} tokens, ${jev.spent:.2f}")
     print(f"\nThe map is ready. Open it: marauders-map open {options.folder}")
